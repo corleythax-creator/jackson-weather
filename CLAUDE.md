@@ -504,8 +504,11 @@ Changing these without understanding why breaks correctness, not just appearance
   single colour that clears 4.5:1 on every stop**, worst case 4.60:1 on the hottest
   red. Do not soften it to a dark grey to match the page furniture — that is exactly
   the change that fails.
-- **The map carries the high only.** A low under every marker was a third line of text
-  per city and it pushed the names into each other. The low is in the ranking beside
+- **The map carries one figure at a time, High by default.** A low under every marker was a
+  third line of text per city and it pushed the names into each other. The `High | Low`
+  switch (`msLow`, `#msmetric`) swaps what the markers, their colour ramp, the ranking bars
+  and the table shading use; the other figure stays in the ranking and the table, so
+  nothing is hidden. The low is in the ranking beside
   the map, in the table and in the breakdown; the map answers "where is it hot today"
   and hands the rest off.
 - **A breakdown opened from a marker clears the whole map, not just the marker.**

@@ -343,6 +343,7 @@
       </span>
       <select id="yearpick" aria-label="Year"></select>
       <select id="fcpick" aria-label="Forecast source" hidden></select>
+      <span class="grp" id="msmetric" role="group" aria-label="Map shows" hidden></span>
       <span class="grp" id="mspick" role="group" aria-label="Day" hidden></span>
     </div>
     <div class="panelpick" id="panelpick" role="tablist" aria-label="Choose a panel"></div>
@@ -633,7 +634,7 @@ let fcSource=(()=>{
 
 let cities=[], view={a:0,b:DATES.length-1}, preset=0, seq=0;
 let msByCity=new Map(), msDays=[], msTried=false, msLoading=false, msErr=[], msSel=null;
-let msNwsDone=false, msNwsMissing=[], msDay=0;
+let msNwsDone=false, msNwsMissing=[], msDay=0, msLow=false;
 let soilOn=false, solarOn=false, hvacOn=false, activePanel="temp", gran="day";
 let fcView=(()=>{ try{ return localStorage.getItem(FC_VIEW_KEY)==="hourly"?"hourly":"daily"; }
                   catch(e){ return "daily"; } })();
@@ -1783,6 +1784,7 @@ function syncButtons(){
   // there — the same reasoning that hides it on the statewide tab.
   $("yearpick").hidden=ms||(fc&&fcView==="hourly");
   $("mspick").hidden=!ms;
+  $("msmetric").hidden=!ms;
   $("key").hidden=false;
   // Two-way, not a one-off hide: the export has to come back when the tab does.
   $("dl").hidden=ms;
@@ -2345,7 +2347,9 @@ function drawMsMap(rows,date){
   const H=top+mapH+(M?16:22);
 
   // Coloured against the other cities on this day, the same ranking the table uses.
-  const vs=rows.map(r=>r.rec.hi).filter(v=>v!=null);
+  // Which figure the map and ranking show. Both are on the table either way.
+  const k=msLow?"lo":"hi", kw=msLow?"low":"high";
+  const vs=rows.map(r=>r.rec[k]).filter(v=>v!=null);
   const lo=vs.length?Math.min(...vs):0, hi=vs.length?Math.max(...vs):1;
   const col=v=>{ const f=hi>lo?(v-lo)/(hi-lo):0.5;
     const [r,g,b]=ramp(f*100,TEMP_STOPS); return `rgb(${r},${g},${b})`; };
@@ -2453,14 +2457,14 @@ function drawMsMap(rows,date){
     +`text-anchor="${p.lab.a}" style="font-size:${pfs}px">${esc(p.c.name)}</text></g>`).join("");
   let s=land+fills+counties+roads+shields+places;
   pts.forEach(p=>{
-    const h=p.r.rec.hi;
+    const h=p.r.rec[k];
     const n=h==null?"—":String(Math.round(h));
     const f=Math.min(11.5,(2*rr-4)/(n.length*0.6));
     const sel=msSel&&msSel.name===p.r.city.name&&msSel.date===date;
     s+=`<g class="msdot${sel?" sel":""}" data-city="${esc(p.r.city.name)}" data-date="${date}" `
       +`tabindex="0" role="button" `
-      +`aria-label="${esc(p.r.city.name)}: high ${n}, low `
-      +`${p.r.rec.lo==null?"unknown":Math.round(p.r.rec.lo)}. Show the source breakdown">`
+      +`aria-label="${esc(p.r.city.name)}: ${kw} ${n}, ${msLow?"high":"low"} `
+      +`${p.r.rec[msLow?"hi":"lo"]==null?"unknown":Math.round(p.r.rec[msLow?"hi":"lo"])}. Show the source breakdown">`
       +`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${rr}" `
       +`fill="${h==null?"var(--rule)":col(h)}"/>`
       +`<text x="${p.x.toFixed(1)}" y="${(p.y+f*0.35).toFixed(1)}" text-anchor="middle" `
@@ -2478,31 +2482,32 @@ function drawMsMap(rows,date){
   // ranking — the map answers "where", the bars answer "by how much". The low goes
   // here rather than under every marker, where it crowded the names off the map.
   if(!M){
-    const bx=470, bw=430, sorted=pts.filter(p=>p.r.rec.hi!=null)
-      .slice().sort((a,b)=>b.r.rec.hi-a.r.rec.hi);
+    const bx=470, bw=430, sorted=pts.filter(p=>p.r.rec[k]!=null)
+      .slice().sort((a,b)=>b.r.rec[k]-a.r.rec[k]);
+    const o=msLow?"hi":"lo";
     const step=Math.min(25,mapH/Math.max(1,sorted.length));
     const barLo=Math.floor(lo-2), barHi=Math.ceil(hi+1);
     const bs=v=>(v-barLo)/((barHi-barLo)||1)*(bw-190);
     s+=`<text class="panellabel" x="${bx}" y="${top-10}">`
-      +`Warmest to coolest &mdash; daily high, with the overnight low</text>`
+      +`Warmest to coolest &mdash; ${msLow?"overnight low, with the daily high":"daily high, with the overnight low"}</text>`
       +`<g class="msrank">`;
     sorted.forEach((p,i)=>{
       const y=top+10+i*step, sel=msSel&&msSel.name===p.r.city.name&&msSel.date===date;
-      const w=Math.max(2,bs(p.r.rec.hi));
+      const w=Math.max(2,bs(p.r.rec[k]));
       s+=`<text x="${bx}" y="${(y+4).toFixed(1)}" `
         +`style="fill:var(--${sel?"ink":"ink-soft"})">${esc(p.r.city.name)}</text>`
         +`<rect x="${bx+110}" y="${(y-7).toFixed(1)}" width="${w.toFixed(1)}" `
-        +`height="13" rx="1" fill="${col(p.r.rec.hi)}" opacity="${sel?1:.85}"/>`
+        +`height="13" rx="1" fill="${col(p.r.rec[k])}" opacity="${sel?1:.85}"/>`
         +`<text x="${(bx+118+w).toFixed(1)}" y="${(y+4).toFixed(1)}" `
-        +`style="fill:var(--ink);font-variant-numeric:tabular-nums">${Math.round(p.r.rec.hi)}°`
-        +`<tspan style="fill:var(--ink-soft)"> / ${p.r.rec.lo==null?"—":Math.round(p.r.rec.lo)+"°"}`
+        +`style="fill:var(--ink);font-variant-numeric:tabular-nums">${Math.round(p.r.rec[k])}°`
+        +`<tspan style="fill:var(--ink-soft)"> / ${p.r.rec[o]==null?"—":Math.round(p.r.rec[o])+"°"}`
         +`</tspan></text>`;
     });
     s+=`</g>`;
   }
   s+=`<text class="panellabel" x="${P.left.toFixed(0)}" y="${top-10}">`
     +`${WDAYS[new Date(date+"T12:00:00").getDay()]} ${+date.slice(8)} `
-    +`${MONTHS[+date.slice(5,7)-1]} &mdash; daily high °F</text>`;
+    +`${MONTHS[+date.slice(5,7)-1]} &mdash; ${msLow?"overnight low":"daily high"} °F</text>`;
   // Where the map ends as a fraction of the svg, so the breakdown can clear it
   // rather than landing on whichever half of the state the marker happens to be in.
   return {svg:s,W,H,right:M?1:(20+mapW)/W};
@@ -2514,7 +2519,7 @@ function drawMs(){
   $("key").innerHTML=""; $("stats").hidden=true;
   const rows=MS_CITIES.filter(c=>msByCity.has(c.name));
   if(!rows.length||!msDays.length){
-    box.hidden=true; $("hint2").textContent=""; $("mspick").innerHTML="";
+    box.hidden=true; $("hint2").textContent=""; $("mspick").innerHTML=""; $("msmetric").innerHTML="";
     $("chart").innerHTML=""; $("chart")._geom=null;
     $("readout").innerHTML=`<span class="stat">${msLoading?"Loading…":"Nothing to show."}</span>`;
     $("stand").innerHTML=msLoading||!msTried
@@ -2536,6 +2541,12 @@ function drawMs(){
   }).join("");
   $("mspick").querySelectorAll("[data-msday]").forEach(b=>b.onclick=()=>{
     msDay=+b.dataset.msday; draw();
+  });
+
+  $("msmetric").innerHTML=[["High",false],["Low",true]].map(([t,v])=>
+    `<button data-msmetric="${v?1:0}" aria-pressed="${v===msLow}">${t}</button>`).join("");
+  $("msmetric").querySelectorAll("[data-msmetric]").forEach(b=>b.onclick=()=>{
+    msLow=b.dataset.msmetric==="1"; draw();
   });
 
   const mapRows=rows.map(c=>({city:c,rec:msByCity.get(c.name).get(day)}))
@@ -2564,7 +2575,7 @@ function drawMs(){
   // only reading that answers "where is it hottest today". Same rule as the forecast
   // table, and the same ramp.
   const stat=msDays.map(d=>{
-    const vs=rows.map(c=>msByCity.get(c.name).get(d)).filter(r=>r&&r.hi!=null).map(r=>r.hi);
+    const vs=rows.map(c=>msByCity.get(c.name).get(d)).filter(r=>r&&r[msLow?"lo":"hi"]!=null).map(r=>r[msLow?"lo":"hi"]);
     return vs.length?{min:Math.min(...vs),max:Math.max(...vs)}:null;
   });
   const shade=(v,k)=>{
@@ -2576,7 +2587,7 @@ function drawMs(){
   const cell=(rec,k,name,d)=>{
     if(!rec||rec.hi==null) return `<td>&mdash;</td>`;
     const hi=Math.round(rec.hi), lo=rec.lo==null?null:Math.round(rec.lo);
-    return `<td><button type="button" class="cell msbtn" style="${shade(rec.hi,k)}" `
+    return `<td><button type="button" class="cell msbtn" style="${rec[msLow?"lo":"hi"]==null?"":shade(rec[msLow?"lo":"hi"],k)}" `
       +`data-city="${esc(name)}" data-date="${d}" `
       +`aria-label="${esc(name)}, ${d}: high ${hi}, low ${lo==null?"unknown":lo}. `
       +`Show the model breakdown"><b>${hi}${deg}</b>`
@@ -2648,7 +2659,7 @@ function drawMs(){
     +`including <b>NWS</b>.`;
   $("hint2").textContent="Read down a column to find the warmest city that day, "
     +"across a row to see one city's week.";
-  $("readout").innerHTML=`<span class="stat">Map: the average high. Table: high and `
+  $("readout").innerHTML=`<span class="stat">Map: the average ${msLow?"low":"high"}. Table: high and `
     +`low. Tap either for its breakdown.</span>`;
 }
 
