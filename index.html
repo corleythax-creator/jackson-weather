@@ -279,6 +279,10 @@
   .stats tr.avg td{border-bottom:1px solid var(--rule);padding-bottom:7px}
   .stats tr.avg td:first-child{color:var(--ink);font-weight:600}
   .stats tr.spread td{color:var(--ink-soft)}
+  .stats tr.sun td{color:var(--solar)}
+  .stats tr.sun td:first-child{color:var(--ink-soft)}
+  .stats tr.sun.first td{border-top:1px solid var(--rule);padding-top:7px}
+  .stats tr.sun td .cell i{color:var(--ink-soft)}
   .stats tr.active td{color:var(--ink)}
   .stats tr.active td:first-child{color:var(--ink);font-weight:600}
 
@@ -483,7 +487,10 @@ const varsA="&daily=temperature_2m_max,temperature_2m_min,temperature_2m_mean,pr
 // of the same astronomy — so this is the only request they belong on. Adding them
 // changes the URL, which changes the cache key by itself, so a warm browser refetches
 // once and no stale entry can be served missing the fields.
-const varsF=varsA+",uv_index_max,precipitation_probability_max,sunrise,sunset";
+// daylight_duration and sunshine_duration ride along for the same reason: the first is
+// astronomy, the second is the default model's own figure, and neither needs a model list.
+const varsF=varsA+",uv_index_max,precipitation_probability_max,sunrise,sunset"
+  +",daylight_duration,sunshine_duration";
 const archBase="https://archive-api.open-meteo.com/v1/archive";
 // Which forecast drives the chart. NWS is the US default; the rest are the raw
 // national models Open-Meteo exposes, so a forecast that disagrees with whatever
@@ -940,9 +947,12 @@ function absorbSun(city,json){
   const d=json&&json.daily;
   if(!d||!d.time||!d.sunrise||!d.sunset) return;
   const m=new Map();
+  const at=(a,i)=>a&&a[i]!=null?a[i]:null;
   d.time.forEach((t,i)=>{
     const r=d.sunrise[i], k=d.sunset[i];
-    if(r&&k) m.set(t,{rise:r,set:k});
+    // day and shine are seconds. Daylight is sunrise to sunset; sunshine is the model's
+    // estimate of how much of that the sun is actually out, so cloud takes it down.
+    if(r&&k) m.set(t,{rise:r,set:k,day:at(d.daylight_duration,i),shine:at(d.sunshine_duration,i)});
   });
   if(m.size) city.sun=m;
 }
@@ -988,6 +998,16 @@ function sunEvents(sun,hours){
   });
   return out.sort((a,b)=>a.x-b.x);
 }
+
+// Daylight as h:mm, and its change from the day before in whole minutes, signed with a
+// real minus so a shortening day does not read as a hyphen.
+const hmm=sec=>{ const m=Math.round(sec/60); return `${Math.floor(m/60)}:${String(m%60).padStart(2,"0")}`; };
+const dayDelta=(sun,t)=>{
+  const a=sun&&sun.get(t), b=sun&&sun.get(prevDay(t));
+  if(!a||!b||a.day==null||b.day==null) return null;
+  return Math.round((a.day-b.day)/60);
+};
+const signMin=n=>n===0?"±0":(n>0?"+":"\u2212")+Math.abs(n);
 
 const clockLab=t=>{
   const h=+t.slice(11,13);
@@ -2307,8 +2327,23 @@ function drawFc(){
   $("hint2").textContent="Read down a column for how far apart the sources are on one day, "
     +"across a row to find the one matching a forecast you trust.";
   $("stats").hidden=true;
-  $("readout").innerHTML=`<span class="stat">Daily high and overnight low, `
-    +`every source that covers this point.</span>`;
+  // Today's sun, in the readout's slot: the line above the chart was a static caption
+  // on this view, and the sunrise, sunset and day length are the figures a person
+  // looks for first. The rest of the days are in the table's Sun rows.
+  const sunT=solo.sun&&solo.sun.get(dates[0]);
+  if(sunT){
+    const dd=dayDelta(solo.sun,dates[0]);
+    $("readout").innerHTML=`<div class="line">`
+      +`<span class="stat">Sunrise <b>${clockLab(sunT.rise)}</b></span>`
+      +`<span class="stat">Sunset <b>${clockLab(sunT.set)}</b></span>`
+      +(sunT.day!=null?`<span class="stat">Daylight <b>${hmm(sunT.day)}</b>`
+        +(dd==null?``:dd===0?`, same as yesterday`
+          :`, ${Math.abs(dd)} min ${dd<0?"shorter":"longer"} than yesterday`)+`</span>`:``)
+      +(sunT.shine!=null?`<span class="stat">Sunshine <b>${(sunT.shine/3600).toFixed(1)}h</b></span>`:``)
+      +`</div>`;
+  }else
+    $("readout").innerHTML=`<span class="stat">Daily high and overnight low, `
+      +`every source that covers this point.</span>`;
   renderFcTable(solo,rows,dates);
 }
 
@@ -3887,13 +3922,42 @@ function renderFcTable(solo,rows,dates){
     +stat.map(st=>`<td>${st&&st.max>st.min?(st.max-st.min).toFixed(0)+deg:"—"}</td>`).join("")+`</tr>`
     +`<tr class="spread"><td>Sources<span class="who">reaching that day</span></td>`
     +stat.map(st=>`<td>${st?st.n:"—"}</td>`).join("")+`</tr>`
+    +sunRows(solo,dates)
     +`</tbody></table></div>`
     +`<p class="foot">NWS publishes about seven days, and the models thin out steadily `
     +`beyond that — only a few still reach day ${FC_DAYS}. A blank cell means that `
     +`source does not reach that day, which is `
     +`why the average is taken over a shrinking set — the <b>Sources</b> row says how many. `
+    +`The last four rows are one figure a day rather than a source each: sunrise, sunset `
+    +`and daylight are astronomy, and sunshine is Open-Meteo's own estimate of how much of `
+    +`that daylight the cloud leaves. `
     +`Every model arrives in one request, so the whole table costs a single call.</p>`;
   box.hidden=false;
+}
+
+// Sunrise, sunset, daylight and sunshine under the forecast table, one cell a day.
+// The am/pm is left off where it is the expected half of the day — every sunrise in
+// the table is morning and every sunset evening — which is what lets a clock time fit
+// a phone column the width of a temperature. A high-latitude city where that fails
+// keeps the suffix rather than printing a time twelve hours out.
+function sunRows(solo,dates){
+  const sun=solo.sun;
+  if(!sun||!dates.some(t=>sun.get(t))) return "";
+  const clk=(t,pm)=>{ const h=+t.slice(11,13);
+    return (h>=12)===pm ? `${h%12===0?12:h%12}:${t.slice(14,16)}` : clockLab(t); };
+  const row=(lab,who,f,cls)=>`<tr class="sun${cls?" "+cls:""}"><td>${lab}<span class="who">${who}</span></td>`
+    +dates.map(t=>{ const v=sun.get(t); const o=v?f(v,t):null;
+      return `<td>${o==null?"&mdash;":o}</td>`; }).join("")+`</tr>`;
+  return row("Sunrise","local time, morning",v=>clk(v.rise,false),"first")
+    +row("Sunset","local time, evening",v=>clk(v.set,true))
+    +row("Daylight","h:mm, change on the day before",(v,t)=>{
+      if(v.day==null) return null;
+      const dd=dayDelta(sun,t);
+      return `<span class="cell"><b>${hmm(v.day)}</b>`
+        +(dd!=null?`<i>${signMin(dd)}</i>`:``)+`</span>`; })
+    +(dates.some(t=>sun.get(t)&&sun.get(t).shine!=null)
+      ? row("Sunshine","hours of sun, after cloud",v=>v.shine==null?null:(v.shine/3600).toFixed(1))
+      : ``);
 }
 
 function legend(solo,showSoil,showSolar,M,rainRec,showHvac){

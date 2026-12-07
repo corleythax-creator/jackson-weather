@@ -12,7 +12,8 @@ framework.
 - **Forecast** — one city against every source, as a **Daily** view out to 10 days and
   an **Hourly** view out to 48. Band for the spread, a thin line per model, the average
   bold, and a table underneath so a forecast you saw elsewhere can be matched to the
-  model it came from.
+  model it came from. Sunrise, sunset, hours of daylight and expected sunshine for
+  every forecast day.
 - **Mississippi** — 12 cities against the next 7 days, as a table and as a map.
 - **Verification** — how far each model's *published* forecast landed from what the
   archive later recorded, by lead time.

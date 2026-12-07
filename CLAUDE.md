@@ -90,7 +90,9 @@ for a personal dashboard; it becomes a licensing question if this ever monetises
   - **Daily** — every forecast source's daily high, day by day, out to `FC_DAYS`.
     Above the plot, a rain chance over a condition glyph for each day; below it, the
     weekday's first letter under every column, with Saturday and Sunday tinted green
-    behind the chart.
+    behind the chart. Today's sunrise, sunset, daylight (with its change on yesterday)
+    and sunshine sit in the readout above it, and every day's are the last four rows
+    of the table beneath.
   The chart's headline line is the **average of all sources**, with the full spread as
   a band, every model a thin line and the chosen source drawn alongside in green; the
   overnight low gets the same treatment in blue beneath it. A
@@ -609,6 +611,16 @@ Changing these without understanding why breaks correctness, not just appearance
   list, already spans the hourly window, and is made on every load, so the two fields
   cost nothing. Adding them changed that URL, which changed its cache key by itself, so
   no warm browser can be served an entry missing them.
+- **The sun rows are one figure a day, not one per source, and sit below the sources.**
+  `daylight_duration` and `sunshine_duration` ride the same plain call for the same
+  reason. Sunrise, sunset and daylight are astronomy, so there is nothing to average or
+  shade; sunshine is the default model's own figure (cloud takes it down), named as such
+  in the footnote. They live on `city.sun` beside the rise/set pair, never on `byDate`,
+  so `absorb()` dropping a day cannot drop them. In the table the am/pm is omitted —
+  every sunrise is morning, every sunset evening — which is what lets a clock time fit a
+  phone column the width of a temperature (measured at 390px: no cell overflows and the
+  table stays 507px). A city where that fails keeps the suffix. On the Daily view the
+  readout carries today's four figures, because its old caption repeated the panel label.
 - **Dates are parsed at midday, never at midnight.** `dayOf()` builds
   `new Date(t+"T12:00")`. An ISO date at 00:00 can land on the previous day once a
   daylight-saving shift is applied, which would letter the axis wrong and paint the
