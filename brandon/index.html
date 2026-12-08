@@ -574,7 +574,7 @@ const time=ms=>tfmt.format(ms);
 const when=ms=>{const d=Math.round((SUN.noon(ms)-today)/DAY),h=SUN.local(ms).hour,c=time(ms).replace(':00','');
  return d===0?c+(h>=18?' tonight':' today'):d===1?c+' tomorrow':c+' '+wdC.format(ms)};
 const sc=s=>{s=String(s||'').split(/ then /i)[0].trim();return s?s[0]+s.slice(1).toLowerCase():''};
-const ln=n=>/^(This|Tonight|Today|Overnight|Rest of)/.test(n)?n.toLowerCase():n;
+const ln=n=>/^(This|Tonight|Today|Overnight|Rest of)/.test(n)?n.toLowerCase():n.replace(/ (Night|Afternoon|Morning)$/,m=>m.toLowerCase());
 const cmp=d=>['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][Math.round(d/22.5)%16];
 
 const per=R.fc?R.fc.periods:[], hrs=R.hr?R.hr.periods.filter(x=>Date.parse(x.start)+36e5>now):[];
@@ -613,9 +613,14 @@ for(let i=0;i<7;i++){const ms=today+i*DAY,d=iso(ms),prev=iso(ms-DAY);
  const pops=[dp,na].filter(p=>p&&num(p.pop)).map(p=>p.pop);
  let pop=pops.length?Math.max(...pops):null;if(pop===null)pop=omDay(d,'precipitation_probability_max');
  const tp=dp||na;
+ /* the rain chance is the higher of day and night, so a dry day before a wet night says so in words
+    rather than showing a sun beside 70% */
+ let txt=tp?sc(tp.short):'';
+ if(dp&&na&&num(na.pop)&&na.pop>=50&&na.pop>(dp.pop||0)+20&&IC(dp.short)!=='rain'&&IC(dp.short)!=='storm')
+  txt+=(IC(na.short)==='storm'?', storms':', rain')+' at night';
  if(usedOm)omDays.push(wdU.format(ms));
  wk.push({d:`${wdU.format(ms)} ${new Date(ms).getUTCMonth()+1}/${new Date(ms).getUTCDate()}`,
-  ic:(tp&&IC(tp.short))||ICW(omDay(d,'weather_code'))||'cloud',txt:tp?sc(tp.short):'',hi,lo,pop:num(pop)?pop:null})}
+  ic:(tp&&IC(tp.short))||ICW(omDay(d,'weather_code'))||'cloud',txt,hi,lo,pop:num(pop)?pop:null})}
 const n0=normal(iso(today)),mo=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',month:'long'}).format(today),dm=new Date(today).getUTCDate();
 const WX={hrs:H,wk,normal:n0?{hi:Math.round(n0.hi),lo:Math.round(n0.lo),when:(dm<=10?'early ':dm<=20?'mid-':'late ')+mo}:{}};
 
