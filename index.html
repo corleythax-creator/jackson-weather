@@ -26,6 +26,10 @@
     padding:26px 32px 40px;-webkit-text-size-adjust:100%;
   }
   .wrap{max-width:1060px;margin:0 auto}
+  /* The Brandon briefing lives at /brandon/, a second page rather than a sixth tab: five
+     tabs already fill a 390px phone. The link shares the title's row so it costs no height. */
+  .headrow{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 16px}
+  .xlink{font-size:13.5px;color:var(--cold);text-underline-offset:2px;white-space:nowrap}
   h1{
     font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
     font-weight:600;font-size:clamp(20px,2.6vw,26px);line-height:1.1;
@@ -320,7 +324,7 @@
 </style>
 
 <div class="wrap">
-  <h1 id="head">Daily weather, 2026</h1>
+  <div class="headrow"><h1 id="head">Daily weather, 2026</h1><a class="xlink" href="/brandon/">Brandon briefing &rarr;</a></div>
   <p class="standfirst" id="stand">Loading&hellip;</p>
 
   <div class="search">

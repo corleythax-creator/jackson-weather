@@ -9,6 +9,10 @@ framework.
 
 ## What's in it
 
+- **Brandon briefing** at [`/brandon/`](https://jackson-weather-corley.vercel.app/brandon/) —
+  a one-column local briefing: headline, current conditions, risks from NWS alerts, a
+  30-hour chart, 7 days against normal, sunrise and sunset, and the NWS forecaster
+  notes. Live on every visit; nothing refreshes it on a schedule.
 - **Forecast** — one city against every source, as a **Daily** view out to 10 days and
   an **Hourly** view out to 48. Band for the spread, a thin line per model, the average
   bold, and a table underneath so a forecast you saw elsewhere can be matched to the
@@ -54,6 +58,6 @@ are not in the repo, and draws nothing without them.
 
 ## Files
 
-`index.html` is the application. `icon-32.png` and `icon-180.png` are the tab and
+`index.html` is the application, and `brandon/index.html` the Brandon briefing. `icon-32.png` and `icon-180.png` are the tab and
 home-screen icons — the only other files, because a favicon cannot be inlined at usable
 quality. Nothing here needs a build step.
