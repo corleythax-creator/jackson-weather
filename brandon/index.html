@@ -616,7 +616,7 @@ for(let i=0;i<7;i++){const ms=today+i*DAY,d=iso(ms),prev=iso(ms-DAY);
  /* the rain chance is the higher of day and night, so a dry day before a wet night says so in words
     rather than showing a sun beside 70% */
  let txt=tp?sc(tp.short):'';
- if(dp&&na&&num(na.pop)&&na.pop>=50&&na.pop>(dp.pop||0)+20&&IC(dp.short)!=='rain'&&IC(dp.short)!=='storm')
+ if(dp&&na&&num(na.pop)&&na.pop>=50&&na.pop>(dp.pop||0)+20&&!/rain|storm/.test(IC(sc(dp.short))))
   txt+=(IC(na.short)==='storm'?', storms':', rain')+' at night';
  if(usedOm)omDays.push(wdU.format(ms));
  wk.push({d:`${wdU.format(ms)} ${new Date(ms).getUTCMonth()+1}/${new Date(ms).getUTCDate()}`,
