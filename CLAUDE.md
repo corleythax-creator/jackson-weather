@@ -10,7 +10,8 @@ everything is drawn as hand-built SVG and fetched client-side at runtime.
 
 **There are now exactly two exceptions, and both are worth knowing before you read
 further.** The first is `icon-32.png` and `icon-180.png`, the only files in the repo
-besides `index.html`: a favicon cannot be inlined at usable quality, and ~85 KB of
+besides `index.html` and the Brandon briefing at `brandon/index.html` (a second
+self-contained page, same rules): a favicon cannot be inlined at usable quality, and ~85 KB of
 base64 re-parsed on every load — a third of `index.html` again — is a bad trade for
 something the browser fetches once and caches. They need no build step, which is the
 rule that actually matters. The second:
@@ -79,6 +80,23 @@ for a personal dashboard; it becomes a licensing question if this ever monetises
 
 ## Feature map
 
+- **Brandon briefing (`/brandon/`)** — a second page, `brandon/index.html`, linked from
+  the title row: one quiet column with a headline, four figures (now, next low, next
+  high, next rain), three risk rows, a 30-hour chart, 7 days against normal, the sun
+  calendar and the NWS Jackson forecaster notes. It used to be an artifact rewritten
+  four times a day by a scheduled AI task; it now fetches everything in the browser on
+  each visit, so nothing refreshes it and nothing costs tokens. Its sources: NWS points,
+  daily and hourly forecast, active alerts for the point, the latest KJAN observation
+  and the latest JAN AFD; Open-Meteo for gusts, rain totals and fallbacks; the archive
+  for 1991–2020 normals (kept a month). Every response is cached in `localStorage`
+  under `bwx:c:<hash of URL>` — 30 min forecasts, 10 min the observation, 5 min alerts —
+  so a warm reload makes **zero** requests; stale copies are served and flagged when a
+  feed fails. The risk rows are rules, not prose: an alert wins; else the forecast text
+  (severe, thunder, wintry words), the next three nights' lows (≤36 frost, ≤32 freeze)
+  and the models' 7-day rain. SPC outlooks are linked, not read. Its lows follow the
+  same convention as `mergeMsNws()`: a day's low is that morning's, from the night
+  before. It is its own file with its own copy of the palette; it shares no code with
+  `index.html`, so a change to one does not reach the other.
 - **Forecast tab (the landing view)** — a **Daily** and an **Hourly** view of the same
   question, switched above the chart. Both are one city against every source.
   - **Hourly** — every source's temperature for the next 48 hours (24 on a phone),
