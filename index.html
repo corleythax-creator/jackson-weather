@@ -243,6 +243,28 @@
     padding:3px 8px;font-size:18px;line-height:1;color:var(--ink-soft)}
   .flyout .x:hover{color:var(--ink);border:none}
 
+  /* Alerts on the Mississippi tab. Freeze products carry the cold accent and lead; a
+     warning carries the hot one; everything else is plain. */
+  .msal{margin:0 0 14px;font-size:13.5px}
+  .msal[hidden]{display:none}
+  .msal h2{font:inherit;font-weight:600;font-size:14px;margin:0 0 4px}
+  .msal h2 span,.msal h3 span{color:var(--ink-soft);font-weight:400}
+  .msal .allede{margin:0 0 8px;max-width:86ch;color:var(--ink-soft)}
+  .msal .allede b{color:var(--ink)}
+  .msal .alstale{color:var(--solar)}
+  .msal .alnone{margin:0;color:var(--ink-soft)}
+  .algrp{border-left:3px solid var(--rule);padding:4px 0 4px 10px;margin:6px 0}
+  .algrp.fz{border-color:var(--cold);background:rgba(95,170,210,.10)}
+  .algrp.fz h3{color:var(--cold);font-size:15px}
+  .algrp.wn{border-color:var(--hot)}
+  .algrp h3{font-size:14px;margin:0 0 2px;font-weight:600}
+  .algrp ul{margin:0;padding:0;list-style:none}
+  .algrp li{margin:2px 0 4px}
+  .algrp .alwhen{color:var(--ink);font-weight:600}
+  .algrp .alwhat,.algrp .alcity{color:var(--ink-soft)}
+  .algrp details{color:var(--ink-soft);font-size:12.5px}
+  .algrp summary{cursor:pointer;width:max-content;max-width:100%}
+  .algrp details p{margin:2px 0 0;max-width:86ch}
   .stats{margin-top:16px;padding-top:12px;border-top:1px solid var(--rule);font-size:13.5px}
   .stats h2{font:inherit;font-weight:600;font-size:14px;margin:0 0 4px;color:var(--ink)}
   .stats .lede{color:var(--ink-soft);margin:0 0 10px;max-width:78ch}
@@ -354,6 +376,7 @@
       <span class="grp" id="msmetric" role="group" aria-label="Map shows" hidden></span>
       <span class="grp" id="mspick" role="group" aria-label="Day" hidden></span>
     </div>
+    <div class="msal" id="msal" hidden></div>
     <div class="panelpick" id="panelpick" role="tablist" aria-label="Choose a panel"></div>
     <div class="readout" id="readout"><span class="stat">Hover or touch the chart to read a period.</span></div>
     <svg id="chart" viewBox="0 0 1000 512" role="img" aria-labelledby="head"></svg>
@@ -1152,6 +1175,184 @@ async function pool(items,n,fn){
   return out;
 }
 
+// ---------- Active NWS alerts for Mississippi ----------
+// One keyless request, `alerts/active?area=MS`, made in the browser when the
+// statewide tab opens. Alerts are short-lived and safety-relevant, so the cache is
+// five minutes rather than TTL_LIVE, and a stale copy is labelled with its age
+// rather than passed off as current. `status=actual` keeps test messages out, and
+// is also what gives this URL its own key — see CLAUDE.md on keys.
+const MS_AL_URL="https://api.weather.gov/alerts/active?area=MS&status=actual";
+const TTL_ALERTS=5*6e4;
+const CT="America/Chicago";
+// Every Mississippi county by FIPS. An alert names its counties as SAME codes
+// ("028121" is Rankin), which are exact; areaDesc is free text and, for a
+// multi-state alert, mixes in Louisiana parishes and Arkansas counties of the same
+// names (there is a Washington in all three). FIPS here is alphabetical, odd numbers.
+const MS_COUNTY_NAMES=("Adams,Alcorn,Amite,Attala,Benton,Bolivar,Calhoun,Carroll,Chickasaw,"
+  +"Choctaw,Claiborne,Clarke,Clay,Coahoma,Copiah,Covington,DeSoto,Forrest,Franklin,George,"
+  +"Greene,Grenada,Hancock,Harrison,Hinds,Holmes,Humphreys,Issaquena,Itawamba,Jackson,"
+  +"Jasper,Jefferson,Jefferson Davis,Jones,Kemper,Lafayette,Lamar,Lauderdale,Lawrence,"
+  +"Leake,Lee,Leflore,Lincoln,Lowndes,Madison,Marion,Marshall,Monroe,Montgomery,Neshoba,"
+  +"Newton,Noxubee,Oktibbeha,Panola,Pearl River,Perry,Pike,Pontotoc,Prentiss,Quitman,"
+  +"Rankin,Scott,Sharkey,Simpson,Smith,Stone,Sunflower,Tallahatchie,Tate,Tippah,"
+  +"Tishomingo,Tunica,Union,Walthall,Warren,Washington,Wayne,Webster,Wilkinson,Winston,"
+  +"Yalobusha,Yazoo").split(",");
+const MS_COUNTY=new Map(MS_COUNTY_NAMES.map((n,i)=>[String(2*i+1).padStart(3,"0"),n]));
+// The county each station sits in, plus the house, so an alert can say which of the
+// places on this page it covers. Jackson spills into Madison and Rankin; its point
+// is in Hinds.
+const AL_CITY_FIPS=[["Southaven","033"],["Tupelo","081"],["Clarksdale","027"],
+  ["Grenada","043"],["Cleveland","011"],["Greenwood","083"],["Columbus","087"],
+  ["Greenville","151"],["Kosciusko","007"],["Meridian","075"],["Jackson","049"],
+  ["Brandon","121"],["Natchez","001"]];
+let msAl={tried:false,loading:false,at:0,list:null,stale:false,err:null};
+
+// The first line of the "* WHAT..." paragraph is the one sentence that says what is
+// coming ("Sub-freezing temperatures as low as 25 expected"); the headline only
+// restates the event name and the issuing office.
+const alWhat=d=>{
+  const m=/\*\s*WHAT\.\.\.([\s\S]*?)(?:\n\s*\n|\n\s*\*|$)/.exec(d||"");
+  return m?m[1].replace(/\s+/g," ").trim():null;
+};
+const alKeep=j=>j.features.map(f=>{
+  const p=f.properties||{}, g=p.geocode||{};
+  return {event:p.event||"Alert", status:p.status, type:p.messageType,
+    onset:p.onset||p.effective||null, ends:p.ends||p.expires||null,
+    sender:(p.senderName||"").replace(/^NWS /,""), area:p.areaDesc||"",
+    same:(g.SAME||[]).filter(s=>/^028\d{3}$/.test(s)).map(s=>s.slice(3)),
+    what:alWhat(p.description), headline:p.headline||""};
+});
+
+async function maybeLoadMsAlerts(){
+  if(msAl.loading||(msAl.list&&!msAl.stale&&Date.now()-msAl.at<TTL_ALERTS)) return;
+  msAl.tried=true; msAl.loading=true;
+  const key=`jw:msal:${hashStr(MS_AL_URL)}`;
+  const hit=lsGet(key,TTL_ALERTS);
+  if(hit){ Object.assign(msAl,{at:hit.t,list:hit.v,stale:false,err:null}); }
+  else try{
+    const j=await grab(MS_AL_URL);
+    // weather.gov answers some failures with a 200 and a problem document, so the
+    // shape is checked, not the status — the same blind spot as Open-Meteo's.
+    if(!(j&&Array.isArray(j.features))) throw new Error((j&&(j.detail||j.title))||"unexpected response");
+    const v=alKeep(j);
+    lsSet(key,{t:Date.now(),v});
+    Object.assign(msAl,{at:Date.now(),list:v,stale:false,err:null});
+  }catch(e){
+    const old=lsGet(key,Infinity);
+    Object.assign(msAl,old?{at:old.t,list:old.v,stale:true,err:e.message||String(e)}
+                          :{list:null,err:e.message||String(e)});
+  }
+  msAl.loading=false;
+  if(mode==="ms") drawMsAlerts();
+}
+
+// Central-time wording for an instant, relative to today: "tonight 9 PM",
+// "tomorrow 6 AM", "Sat 12 Dec 6 AM". Calendar days are compared in Central, not in
+// the browser's zone, because the page is about Mississippi wherever it is read.
+const ctDay=t=>new Intl.DateTimeFormat("en-CA",{timeZone:CT,year:"numeric",month:"2-digit",day:"2-digit"}).format(t);
+const ctHour=t=>+new Intl.DateTimeFormat("en-US",{timeZone:CT,hour:"numeric",hourCycle:"h23"}).format(t);
+const ctTime=t=>new Intl.DateTimeFormat("en-US",{timeZone:CT,hour:"numeric",minute:"2-digit"}).format(t).replace(":00","");
+function ctWhen(t,now){
+  const dd=Math.round((Date.parse(ctDay(t))-Date.parse(ctDay(now)))/864e5);
+  const d=new Date(t);
+  const day=dd===0?(ctHour(t)>=17?"tonight":"today"):dd===1?"tomorrow":dd===-1?"yesterday"
+    :new Intl.DateTimeFormat("en-GB",{timeZone:CT,weekday:"short",day:"numeric",month:"short"}).format(d);
+  return `${day} ${ctTime(d)}`;
+}
+function ctSpan(a,now){
+  const on=a.onset?Date.parse(a.onset):null, end=a.ends?Date.parse(a.ends):null;
+  const s=on&&on>now?`${ctWhen(on,now)} to `:`now to `;
+  return s+(end?ctWhen(end,now):"further notice");
+}
+// Freeze products lead, because that is the question the panel exists to answer;
+// everything else follows by significance, then by start.
+const alRank=e=>/\bFreeze Warning/.test(e)?0:/\bFreeze Watch/.test(e)?1:/Frost Advisory/.test(e)?2
+  :/Emergency/.test(e)?3:/Warning/.test(e)?4:/Watch/.test(e)?5:/Advisory/.test(e)?6:7;
+const alFreeze=e=>alRank(e)<=2;
+const alCounties=a=>a.same.length?[...new Set(a.same)].map(f=>MS_COUNTY.get(f)).filter(Boolean)
+  :a.area.split(";").map(s=>s.trim()).filter(Boolean);
+const alCities=fips=>AL_CITY_FIPS.filter(([,f])=>fips.has(f)).map(([n])=>n);
+
+// Alerts in force now or later, grouped by event; within an event, alerts sharing a
+// window (one per issuing office, typically) merge into one line.
+function msAlertGroups(now){
+  const live=(msAl.list||[]).filter(a=>a.status!=="Test"&&a.type!=="Cancel"
+    &&!(a.ends&&Date.parse(a.ends)<=now));
+  const by=new Map();
+  live.forEach(a=>{ if(!by.has(a.event)) by.set(a.event,[]); by.get(a.event).push(a); });
+  return [...by].map(([event,as])=>{
+    const win=new Map();
+    as.forEach(a=>{
+      const k=`${a.onset}|${a.ends}`;
+      if(!win.has(k)) win.set(k,{onset:a.onset,ends:a.ends,fips:new Set(),names:new Set(),
+        senders:new Set(),what:a.what||null});
+      const w=win.get(k);
+      a.same.forEach(f=>w.fips.add(f)); alCounties(a).forEach(n=>w.names.add(n));
+      if(a.sender) w.senders.add(a.sender); if(!w.what&&a.what) w.what=a.what;
+    });
+    const wins=[...win.values()].sort((x,y)=>Date.parse(x.onset||0)-Date.parse(y.onset||0));
+    const all=new Set(); wins.forEach(w=>w.names.forEach(n=>all.add(n)));
+    return {event,rank:alRank(event),wins,n:all.size,
+      first:Math.min(...wins.map(w=>w.onset?Date.parse(w.onset):now))};
+  }).sort((a,b)=>a.rank-b.rank||a.first-b.first);
+}
+
+function drawMsAlerts(){
+  const box=$("msal");
+  if(mode!=="ms"){ box.hidden=true; return; }
+  box.hidden=false;
+  if(!msAl.list){
+    box.innerHTML=`<p class="alnone">`+(msAl.loading||!msAl.tried
+      ? `Checking the National Weather Service for active alerts in Mississippi&hellip;`
+      : `NWS alerts could not be reached (<code>${esc(msAl.err||"no answer")}</code>), so `
+        +`this is not a statement that there are none. `
+        +`<a href="https://www.weather.gov/alerts">Check weather.gov</a>.`)+`</p>`;
+    return;
+  }
+  const now=Date.now(), groups=msAlertGroups(now);
+  const checked=`checked ${ctWhen(msAl.at,now).replace(/^today /,"")}`;
+  const staleNote=msAl.stale
+    ? ` <b class="alstale">The NWS feed did not answer just now; this is the copy from `
+      +`${ctWhen(msAl.at,now)}, and may be out of date.</b>` : ``;
+  const fz=groups.filter(g=>alFreeze(g.event));
+
+  // The forecasts reach past the alerts: NWS issues a freeze product a day or two
+  // ahead, the table already holds seven days of averaged morning lows.
+  const cold=[];
+  MS_CITIES.forEach(c=>{ const m=msByCity.get(c.name); if(!m) return;
+    const ds=msDays.filter(d=>{ const r=m.get(d); return r&&r.lo!=null&&Math.round(r.lo)<=32; });
+    if(ds.length) cold.push(`${esc(c.name)} (${ds.map(d=>WDAYS[new Date(d+"T12:00:00").getDay()]).join(", ")})`);
+  });
+  const outlook=msDays.length
+    ? (cold.length
+      ? ` The forecasts average a low of 32° or colder over the next ${msDays.length} days in `
+        +`${cold.join(", ")} &mdash; mornings, before an alert would usually be issued.`
+      : ` Averaged across the forecasts, none of the ${msByCity.size} cities drops to 32° or `
+        +`colder in the next ${msDays.length} days.`)
+    : ``;
+
+  // The groups below carry the detail, so the lead only has to say the one thing a
+  // reader comes for when there is nothing to list: no freeze product anywhere.
+  const lead=fz.length?``:`<b>No freeze warnings, watches or frost advisories</b> in Mississippi right now.`;
+  const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
+  const line=(g,w)=>{
+    const cs=alCities(w.fips), names=[...w.names].sort();
+    return `<li><span class="alwhen">${esc(cap(ctSpan(w,now)))}.</span>`
+      +(w.what?` <span class="alwhat">${esc(w.what)}</span>`:``)
+      +(cs.length?` <span class="alcity">Includes ${cs.map(esc).join(", ")}.</span>`:``)
+      +`<details><summary>${names.length} count${names.length===1?"y":"ies"}`
+      +(w.senders.size?` &middot; NWS ${[...w.senders].map(esc).join(", ")}`:``)+`</summary>`
+      +`<p>${names.map(esc).join(", ")}</p></details></li>`;
+  };
+  box.innerHTML=`<h2>Active alerts in Mississippi <span>${esc(checked)}, Central time</span></h2>`
+    +((lead+staleNote+outlook).trim()?`<p class="allede">${(lead+staleNote+outlook).trim()}</p>`:``)
+    +(groups.length
+      ? groups.map(g=>`<div class="algrp ${alFreeze(g.event)?"fz":/Warning|Emergency/.test(g.event)?"wn":""}">`
+          +`<h3>${esc(g.event)} <span>${g.n} count${g.n===1?"y":"ies"}</span></h3>`
+          +`<ul>${g.wins.map(w=>line(g,w)).join("")}</ul></div>`).join("")
+      : `<p class="alnone">No active NWS alerts of any kind for Mississippi.</p>`);
+}
+
 const prevDay=d=>{ const t=new Date(d+"T12:00:00"); t.setDate(t.getDate()-1);
   return t.toISOString().slice(0,10); };
 // NWS pairs a daytime high with the night that *follows* it, the way a phone app
@@ -1809,6 +2010,7 @@ function syncButtons(){
   $("yearpick").hidden=ms||(fc&&fcView==="hourly");
   $("mspick").hidden=!ms;
   $("msmetric").hidden=!ms;
+  $("msal").hidden=!ms;
   $("key").hidden=false;
   // Two-way, not a one-off hide: the export has to come back when the tab does.
   $("dl").hidden=ms;
@@ -2554,6 +2756,7 @@ function drawMsMap(rows,date){
 
 function drawMs(){
   $("fig").hidden=false;
+  drawMsAlerts();
   const M=isMobile(), box=$("fcsrc");
   $("key").innerHTML=""; $("stats").hidden=true;
   const rows=MS_CITIES.filter(c=>msByCity.has(c.name));
@@ -4194,7 +4397,7 @@ function headline(solo){
     // the normals response for its monthly average and the long archive for records.
     // Only the Timeline and Hot days tabs ever read the normals.
     if(mode==="chart"||mode==="hot") maybeLoadClim();
-    if(mode==="ms") maybeLoadMs();
+    if(mode==="ms"){ maybeLoadMs(); maybeLoadMsAlerts(); }
     if(mode==="hot") maybeLoadHist(cities.length===1?cities[0]:null);
     // Only the view actually showing is fetched. Landing on Hourly must not also pull
     // the daily model set, and vice versa — a cold load stays at three Open-Meteo
@@ -4204,6 +4407,8 @@ function headline(solo){
       if(fcView==="hourly") maybeLoadHourly(c); else maybeLoadAlt(c);
     }
     if(mode==="ver") maybeLoadVer(cities.length===1?cities[0]:null);
+    // Keep the address in step, so a reload or a shared link lands on the same tab.
+    try{ history.replaceState(null,"",mode==="ms"?"#ms":location.pathname+location.search); }catch(e){}
     syncButtons(); draw();
   });
   $("yearpick").innerHTML=(()=>{
@@ -4281,5 +4486,9 @@ function headline(solo){
 })();
 
 setYear(CUR_YEAR);
+// /#ms opens straight onto the statewide tab, so the Brandon page can link to the
+// alerts list. Set before the city loads, so the cold load does not also pull the
+// Forecast tab's model set.
+if(location.hash==="#ms"){ mode="ms"; maybeLoadMs(); maybeLoadMsAlerts(); syncButtons(); }
 addCity(32.2803,-89.9983,"Brandon, MS");
 </script>

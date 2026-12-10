@@ -73,6 +73,7 @@ All keyless. All free tier.
 | Day history + records | archive, 1940–last complete year | max, min and precipitation, in 20-year slices; fetched on first tap, on the Hot days tab, or on week/month aggregation, then cached in `localStorage` (~380 KB) so it is pulled once per browser rather than once per load |
 | Soil baseline | archive, 2016–2025 **hourly** | large; fetched only on demand |
 | Daily condition | rides the archive + forecast calls | WMO `weather_code`, no extra request |
+| **Active alerts, statewide** | `api.weather.gov/alerts/active?area=MS&status=actual` | one call when the Mississippi tab opens; kept 5 minutes; the Brandon page makes the same call plus `?point=` for itself |
 | **Thermostat (home only)** | `wcrsomethkjlfhhuurmh.supabase.co/rest/v1/ecobee_daily` | one row per local day, written by a cron; one call, on demand, home city only |
 
 **Open-Meteo's free tier is non-commercial only** and requires CC BY attribution. Fine
@@ -86,7 +87,10 @@ for a personal dashboard; it becomes a licensing question if this ever monetises
   calendar and the NWS Jackson forecaster notes. It used to be an artifact rewritten
   four times a day by a scheduled AI task; it now fetches everything in the browser on
   each visit, so nothing refreshes it and nothing costs tokens. Its sources: NWS points,
-  daily and hourly forecast, active alerts for the point, the latest KJAN observation
+  daily and hourly forecast, active alerts for the point (each drawn as its own block
+  above the headline, freeze products first in the cold accent, with its window and the
+  alert's `* WHAT...` sentence) and for the whole state (one summary line under the
+  risks, linking to `/#ms`), the latest KJAN observation
   and the latest JAN AFD; Open-Meteo for gusts, rain totals and fallbacks; the archive
   for 1991–2020 normals (kept a month). Every response is cached in `localStorage`
   under `bwx:c:<hash of URL>` — 30 min forecasts, 10 min the observation, 5 min alerts —
@@ -118,6 +122,15 @@ for a personal dashboard; it becomes a licensing question if this ever monetises
   low shaded blue-to-red by where it falls among the sources that day, then spread and
   source-count rows. The point is to find the row matching whatever forecast you trust
   and pick it.
+- **Mississippi alerts** — above the map, every active NWS alert touching the state,
+  grouped by event. Freeze Warning, Freeze Watch and Frost Advisory lead in the cold
+  accent; other warnings carry the hot one. Each line gives the window in Central time
+  ("Tonight 9 PM to tomorrow 9 AM"), the `* WHAT...` sentence from the alert, which of
+  the twelve stations and Brandon it covers, and the county list behind a disclosure.
+  Alerts that share a window (one per issuing office, usually) merge into one line.
+  Beneath, a forecast look-ahead: any city whose averaged morning low is 32° or colder
+  in the next seven days, because NWS issues freeze products only a day or two out.
+  `/#ms` opens the app straight onto this tab, which is how the Brandon page links here.
 - **Mississippi tab** — a fixed list of 12 cities (Southaven, Tupelo, Clarksdale,
   Grenada, Cleveland, Greenwood, Columbus, Greenville, Kosciusko, Meridian, Jackson,
   Natchez, ordered north to south) against the next 7 days. Each cell is the mean of the 13
@@ -183,7 +196,7 @@ One `<script>`, no modules. In order:
    antecedent precipitation index (`buildApi` / `fitApi`).
 5. **Render** — `draw()` for the timeline, `drawHot()` for the Hot days tab,
    `drawFc()` and `drawFcHourly()` for the two forecast comparisons, `drawVer()` for
-   verification, `drawMs()` for the statewide table (with `drawMsMap()` for the map),
+   verification, `drawMs()` for the statewide table (with `drawMsMap()` for the map and `drawMsAlerts()` for the alerts above it),
    `renderReadout(i, select)` for the figures above the chart.
 6. **Interaction** — one IIFE at the bottom wires mouse, touch, and all controls.
 
@@ -192,8 +205,9 @@ One `<script>`, no modules. In order:
 `year`, `mode` (`fc` | `ms` | `chart` | `hot` | `ver`), `fcView` (`daily` | `hourly`,
 which only `mode === "fc"` reads), `gran` (`day` | `week` | `month`), `thresh`,
 `view` (a date-index range), `selDate`, `activePanel` (mobile), `soilOn`, `solarOn`,
-`hvacOn`, `cities[]`. `fcView` and the forecast source persist per browser in
-`localStorage`; nothing else does.
+`hvacOn`, `cities[]`, `msAl` (the statewide alerts: list, fetch time, stale flag,
+error). `fcView` and the forecast source persist per browser in `localStorage`; nothing
+else does. `mode === "ms"` is mirrored in the address as `#ms`.
 
 ## Decisions that are load-bearing
 
@@ -538,6 +552,20 @@ Changing these without understanding why breaks correctness, not just appearance
   past that edge, vertically level with the marker. A table cell still gets the card
   underneath, which is right there. On a phone nothing has room beside it, so both
   fall back to underneath.
+- **Alerts are matched to counties by SAME code, not by `areaDesc`.** An alert's
+  `geocode.SAME` lists county FIPS (`028121` is Rankin), which is exact; `areaDesc` is
+  free text and a multi-state alert mixes in parishes and counties of the same name —
+  there is a Washington in Mississippi, Louisiana and Arkansas. `MS_COUNTY` is built
+  from the 82 names in alphabetical order on odd FIPS numbers, which is how Mississippi's
+  are assigned; `AL_CITY_FIPS` gives each station's county. `areaDesc` is the fallback
+  only when an alert carries no SAME codes.
+- **Alerts are cached five minutes and never served stale silently.** They are the one
+  thing on the page where an old copy is actively misleading, so `maybeLoadMsAlerts()`
+  keeps its own timestamp, drops anything whose `ends` has passed, and says in the
+  panel when it is showing a copy the feed could not refresh. A failed fetch with no
+  copy says the feed was not reached rather than "no alerts". Freeze products sort
+  first by design — that is what the panel exists to answer — so a tornado warning sits
+  below them; it is still red and still on screen.
 - **Verification scores what a model *said*, not what it now says.** This is the
   whole reason it uses `previous-runs-api` rather than the ordinary archive.
   `temperature_2m_max_previous_day3` is the high a model published three days before
