@@ -10,7 +10,8 @@ framework.
 ## What's in it
 
 - **Brandon briefing** at [`/brandon/`](https://jackson-weather-corley.vercel.app/brandon/) —
-  a one-column local briefing: headline, current conditions, risks from NWS alerts, a
+  a one-column local briefing: any active NWS alert for Brandon (freeze first), a
+  one-line statewide alert summary, headline, current conditions, risks, a
   30-hour chart, 7 days against normal, sunrise and sunset, and the NWS forecaster
   notes. Live on every visit; nothing refreshes it on a schedule.
 - **Forecast** — one city against every source, as a **Daily** view out to 10 days and
@@ -18,7 +19,10 @@ framework.
   bold, and a table underneath so a forecast you saw elsewhere can be matched to the
   model it came from. Sunrise, sunset, hours of daylight and expected sunshine for
   every forecast day.
-- **Mississippi** — 12 cities against the next 7 days, as a table and as a map.
+- **Mississippi** — active NWS alerts for the state, freeze warnings, watches and frost
+  advisories first, with their start and end in Central time and the counties and cities
+  they cover; then 12 cities against the next 7 days, as a table and as a map. Opens
+  directly at `/#ms`.
 - **Verification** — how far each model's *published* forecast landed from what the
   archive later recorded, by lead time.
 - **Timeline** — temperature and rainfall against the 1991–2020 normals, with optional

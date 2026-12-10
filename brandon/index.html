@@ -48,8 +48,17 @@ p{margin:0}
 .top b{color:var(--ink);letter-spacing:.09em;text-transform:uppercase;font-size:12.5px;margin-right:8px}
 .quick{display:flex;flex-wrap:wrap;gap:4px 16px}
 .stale{color:var(--solar);font-weight:600}
-.alert{margin-top:14px;padding:10px 14px;border-radius:6px;background:var(--warn-bg);color:var(--warn-ink);font-weight:600}
-.alert[hidden]{display:none}
+/* alerts for the point: one block each, freeze products first and in the cold accent, warnings in red, the rest in amber */
+.alerts{margin-top:14px;display:grid;gap:6px}
+.alerts[hidden]{display:none}
+.al{padding:9px 14px;border-radius:6px;background:var(--heads-bg);color:var(--heads-ink)}
+.al.wn{background:var(--warn-bg);color:var(--warn-ink)}
+.al.fz{background:var(--cold);color:var(--paper)}
+.al b{font-size:17px;font-family:var(--serif)}
+.al span{display:block;font-size:14.5px}
+.al .w{font-weight:600}
+.statewide{margin-top:10px}
+.statewide b{color:var(--ink)}
 .lede{font-size:17px;max-width:62ch;margin-top:10px}
 
 /* four figures */
@@ -192,7 +201,7 @@ th{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-
 <nav class="quick" aria-label="Live links"><a href="/">Full dashboard</a><a href="https://radar.weather.gov/station/KDGX/standard">Live radar</a><a href="https://forecast.weather.gov/MapClick.php?lat=32.2732&lon=-89.9859">NWS forecast and alerts</a><a href="https://www.spc.noaa.gov/products/outlook/day1otlk.html">SPC outlook</a></nav>
 </header>
 
-<p class="alert" id="alert" hidden></p>
+<div class="alerts" id="alerts" role="region" aria-label="Active NWS alerts for Brandon" hidden></div>
 
 <h1 id="headline">Brandon weather</h1>
 <p class="lede" id="summary">Fetching the forecast from the National Weather Service&hellip;</p>
@@ -211,6 +220,7 @@ th{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-
 <li data-level="none"><b>Winter weather</b><p>Loading</p><span class="lvl">…</span></li>
 <li data-level="none"><b>Flooding</b><p>Loading</p><span class="lvl">…</span></li>
 </ul>
+<p class="foot statewide" id="statewide"></p>
 </section>
 
 <section id="timeline">
@@ -521,6 +531,8 @@ async function get(url,ttl,ok,keep){
   if(!ok(j))throw new Error((j&&(j.reason||j.detail))||'unexpected response');
   const v=keep?keep(j):j;lsSet(k,v);return {at:Date.now(),v}}
  catch(e){const old=lsGet(k,Infinity);if(old){stale=true;return old}throw e}}
+/* the first sentence of an alert's "* WHAT..." paragraph says what is coming; the headline only names the office */
+function what(d){const m=/\*\s*WHAT\.\.\.([\s\S]*?)(?:\n\s*\n|\n\s*\*|$)/.exec(d||'');return m?m[1].replace(/\s+/g,' ').trim():null}
 const hasPer=j=>!!(j&&j.properties&&Array.isArray(j.properties.periods)&&j.properties.periods.length);
 
 const OM=`https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=America%2FChicago`;
@@ -532,8 +544,14 @@ const req={
  /* the grid lookup is a property of the coordinate, so it keeps for a month */
  pt:get(`https://api.weather.gov/points/${LAT},${LON}`,30*DAY,j=>!!(j&&j.properties&&j.properties.forecast),
   j=>({properties:{forecast:j.properties.forecast,forecastHourly:j.properties.forecastHourly}})),
- al:get(`https://api.weather.gov/alerts/active?point=${LAT},${LON}`,5*MIN,j=>!!(j&&Array.isArray(j.features)),
-  j=>({features:j.features.map(f=>{const p=f.properties||{};return {event:p.event,headline:p.headline,onset:p.onset,ends:p.ends,expires:p.expires}})})),
+ /* status=actual keeps test messages out, and gives these URLs keys of their own now that more of each alert is kept */
+ al:get(`https://api.weather.gov/alerts/active?point=${LAT},${LON}&status=actual`,5*MIN,j=>!!(j&&Array.isArray(j.features)),
+  j=>({features:j.features.map(f=>{const p=f.properties||{};return {event:p.event,headline:p.headline,onset:p.onset||p.effective,ends:p.ends,expires:p.expires,
+   type:p.messageType,what:what(p.description),sender:(p.senderName||'').replace(/^NWS /,'')}})})),
+ /* the whole state, so a freeze warning one county over is not invisible here; only what the summary line needs is kept */
+ st:get('https://api.weather.gov/alerts/active?area=MS&status=actual',5*MIN,j=>!!(j&&Array.isArray(j.features)),
+  j=>({features:j.features.map(f=>{const p=f.properties||{},g=p.geocode||{};return {event:p.event,onset:p.onset||p.effective,ends:p.ends||p.expires,type:p.messageType,
+   c:(g.SAME||[]).filter(x=>/^028/.test(x)).length?(g.SAME||[]).filter(x=>/^028/.test(x)):String(p.areaDesc||'').split(';').map(x=>x.trim()).filter(Boolean)}})})),
  ob:get(`https://api.weather.gov/stations/${STN}/observations/latest`,10*MIN,j=>!!(j&&j.properties&&j.properties.timestamp),
   j=>{const p=j.properties,v=x=>x&&num(x.value)?x.value:null;
    return {t:p.timestamp,txt:p.textDescription,c:v(p.temperature),wc:v(p.windChill),hx:v(p.heatIndex),ws:v(p.windSpeed),wsu:p.windSpeed&&p.windSpeed.unitCode,wd:v(p.windDirection)}}),
@@ -664,13 +682,18 @@ const fig=(i,dt,v,note)=>{const f=$('figs').children[i];if(dt)f.querySelector('d
  else fig(3,null,'—','Hourly forecast not reached')}
 
 /* ---------- risks: alerts first, then the forecast's own words and numbers ---------- */
-{const A=R.al?R.al.features:null,band=$('alert');
+{const A=R.al?R.al.features.filter(a=>a.type!=='Cancel'&&!((a.ends||a.expires)&&Date.parse(a.ends||a.expires)<=now)):null,band=$('alerts');
  const lvl=e=>/Warning|Emergency/i.test(e)?'warn':'heads';
  const pick=re=>A?A.filter(a=>re.test(a.event||'')).sort((a,b)=>(lvl(b.event)==='warn')-(lvl(a.event)==='warn'))[0]:null;
- const until=a=>{const e=a.ends||a.expires;return e?` until ${when(Date.parse(e))}`:''};
+ const until=a=>{const e=a.ends||a.expires,on=a.onset?Date.parse(a.onset):0;return (on>now?` from ${when(on)}`:'')+(e?` until ${when(Date.parse(e))}`:'')};
  const pill=e=>String(e).replace('Severe Thunderstorm','Severe storm').replace(/ (Warning|Watch|Advisory|Statement)$/,(m,w)=>' '+w.toLowerCase());
  const row=(i,level,p,note)=>{const li=$('risks').children[i];li.dataset.level=level;li.querySelector('.lvl').textContent=p;li.querySelector('p').textContent=note};
- if(A&&A.length){band.hidden=false;band.textContent=A.map(a=>a.event+until(a)).join('; ')+'. See the NWS link above for details.'}
+ /* freeze products lead: they are the alert this page is most often opened to check */
+ const rank=e=>/\bFreeze Warning/.test(e)?0:/\bFreeze Watch/.test(e)?1:/Frost Advisory/.test(e)?2:/Emergency/.test(e)?3:/Warning/.test(e)?4:/Watch/.test(e)?5:/Advisory/.test(e)?6:7;
+ const span=a=>{const on=a.onset?Date.parse(a.onset):0,e=a.ends||a.expires;return (on>now?'From '+when(on):'In effect now')+(e?' until '+when(Date.parse(e)):'')};
+ if(A&&A.length){band.hidden=false;
+  band.innerHTML=A.slice().sort((a,b)=>rank(a.event||'')-rank(b.event||'')||Date.parse(a.onset||0)-Date.parse(b.onset||0)).map(a=>{const e=a.event||'Alert',r=rank(e);
+   return `<div class="al${r<=2?' fz':/Warning|Emergency/.test(e)?' wn':''}"><b>${esc(e)}</b><span class="w">${esc(span(a))}${a.sender?' · NWS '+esc(a.sender):''}</span>${a.what?`<span>${esc(a.what)}</span>`:''}</div>`}).join('')}
  const txt=futP.map(p=>({p,t:(p.short+' '+p.detail)}));
  const first=re=>{const x=txt.find(o=>re.test(o.t));return x?x.p:null};
  /* severe storms */
@@ -697,7 +720,15 @@ const fig=(i,dt,v,note)=>{const f=$('figs').children[i];if(dt)f.querySelector('d
    if(mx.v>=2)row(2,'heads','Heavy rain '+dn(mx),`Models have about ${mx.v.toFixed(1)}" ${dn(mx)}, ${tot.toFixed(1)}" over 7 days. No flood watch yet.`);
    else row(2,'none','None',tot<.05?'No flood alerts, and a dry week in the models.':`No flood alerts. Models have about ${tot<.1?'0.1':tot.toFixed(1)}" over 7 days${mx.v>=.1?`, most of it ${dn(mx)}`:''}.`)}
   else row(2,'none',A?'None':'Unknown',A?'No flood alerts.':'Alerts could not be reached.')}
- $('riskmeta').textContent=A?`${A.length?A.length+' active alert'+(A.length>1?'s':''):'No active alerts'}, checked ${time(at.al)}`:'Alert feed not reached'}
+ $('riskmeta').textContent=A?`${A.length?A.length+' active alert'+(A.length>1?'s':''):'No active alerts'}, checked ${time(at.al)}`:'Alert feed not reached'
+ /* statewide: what is in force elsewhere in Mississippi, freeze products first, linked to the full list */
+ {const S=R.st?R.st.features.filter(a=>a.type!=='Cancel'&&!(a.ends&&Date.parse(a.ends)<=now)):null,el=$('statewide');
+  if(!S)el.innerHTML='Statewide alerts could not be reached. <a href="https://www.weather.gov/alerts">Check weather.gov</a>.';
+  else if(!S.length)el.textContent='No active NWS alerts anywhere in Mississippi.';
+  else{const g=new Map();S.forEach(a=>{const e=a.event||'Alert',o=g.get(e)||{c:new Set(),end:0,on:Infinity};o.on=Math.min(o.on,a.onset?Date.parse(a.onset):0);(a.c||[]).forEach(x=>o.c.add(x));o.n=o.c.size;o.end=Math.max(o.end,a.ends?Date.parse(a.ends):0);g.set(e,o)});
+   const fz=[...g.keys()].filter(e=>rank(e)<=2);
+   el.innerHTML=(fz.length?'':'No freeze warnings, watches or frost advisories in Mississippi. ')+'Statewide: '+[...g].sort((a,b)=>rank(a[0])-rank(b[0])).map(([e,o])=>
+    `<b>${esc(e)}</b> in ${o.n} count${o.n===1?'y':'ies'}${o.on>now?' from '+esc(when(o.on)):o.end?' until '+esc(when(o.end)):''}`).join('; ')+'. <a href="/#ms">Full list by county</a>.'}}}
 
 /* ---------- forecaster notes ---------- */
 {const a=R.afd,box=$('afdbody');
@@ -716,7 +747,7 @@ $('hrsrc').textContent=(R.hr?'Temperature and rain chance from the NWS hourly fo
  +(H.length?(gustSrc==='om'?', gusts from Open-Meteo\'s model blend.':', and NWS sustained wind in place of gusts.')+' Shaded hours are night.':'');
 $('wksrc').textContent=R.fc?'From the NWS 7-day forecast. Each low is that morning\'s, from the night before.'+(omDays.length?` ${omDays.join(', ')} ${omDays.length>1?'use':'uses'} Open-Meteo where NWS has no figure.`:'')
  :om?'From Open-Meteo\'s model blend; the NWS forecast did not load.':'';
-{const lab={om:'Open-Meteo forecast',pt:'NWS grid lookup',al:'NWS alerts',ob:`${STN} observation`,afdList:'NWS discussion list',nm:'1991–2020 normals',fc:'NWS 7-day forecast',hr:'NWS hourly forecast',afd:'NWS discussion'};
+{const lab={om:'Open-Meteo forecast',pt:'NWS grid lookup',al:'NWS alerts',st:'Mississippi alerts',ob:`${STN} observation`,afdList:'NWS discussion list',nm:'1991–2020 normals',fc:'NWS 7-day forecast',hr:'NWS hourly forecast',afd:'NWS discussion'};
  const miss=names.filter(n=>!R[n]).map(n=>lab[n]);
  const bits=[];if(R.fc&&R.fc.updated)bits.push('NWS forecast updated '+full.format(Date.parse(R.fc.updated)));
  if(R.ob)bits.push(`${STN} observed ${full.format(Date.parse(R.ob.t))}`);
